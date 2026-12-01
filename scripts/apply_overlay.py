@@ -471,6 +471,16 @@ def patch_prepare(root: Path) -> None:
         "-release",
         "Qt release-only build",
     )
+    # MSYS2 dropped mingw-w64-x86_64-diffutils from the mingw64 repository
+    # (it now exists only for ucrt64/clang64). The msys diffutils package
+    # provides the same tools and is always available.
+    f.replace_once(
+        "        mingw-w64-x86_64-diffutils ^\n"
+        "        mingw-w64-x86_64-gperf ^\n",
+        "        diffutils ^\n"
+        "        mingw-w64-x86_64-gperf ^\n",
+        "msys64 diffutils package",
+    )
     if "stages = [s for s in stages if s['name'] not in ('breakpad', 'stackwalk')]" not in f.text:
         f.replace_once(
             "def runStages():\n    onlyStages = []",
