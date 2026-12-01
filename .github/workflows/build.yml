@@ -188,6 +188,34 @@ jobs:
             exit /b 1
           )
 
+      - name: Free disk space.
+        shell: pwsh
+        run: |
+          $paths = @(
+            "$env:ProgramData\Microsoft\VisualStudio\Packages",
+            "$env:ProgramFiles\Google\Chrome",
+            "$env:ProgramFiles\Mozilla Firefox",
+            "$env:ProgramFiles\dotnet",
+            "${env:ProgramFiles(x86)}\dotnet",
+            "$env:ProgramFiles\nodejs",
+            "${env:ProgramFiles(x86)}\Microsoft\Edge",
+            "${env:ProgramFiles(x86)}\Microsoft SDKs\Azure",
+            "$env:ProgramFiles\Microsoft SDKs\Azure",
+            "$env:ProgramFiles\Microsoft\jdk-11",
+            "$env:ProgramFiles\Microsoft\jdk-17",
+            "$env:ProgramFiles\Microsoft\jdk-21"
+          )
+          foreach ($path in $paths) {
+            if (Test-Path $path) {
+              Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          $qtBuild = Join-Path $env:TBUILD "Libraries\win64\qt_5.15.19"
+          if (Test-Path $qtBuild) {
+            Remove-Item -LiteralPath $qtBuild -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
+
       - name: Create DesktopPrivate stubs.
         shell: cmd
         run: |
@@ -206,6 +234,7 @@ jobs:
             -D TDESKTOP_API_ID=2040 ^
             -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 ^
             -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
             -D DESKTOP_APP_SPECIAL_TARGET=win64 ^
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
@@ -215,7 +244,7 @@ jobs:
         shell: cmd
         run: |
           cd /d "%TBUILD%\FemboygramDesktop"
-          cmake --build out --config Release --parallel 4
+          cmake --build out --config Release --target Telegram --parallel 4
           if errorlevel 1 exit /b 1
           if not exist "out\Release\Femboygram.exe" (
             echo Femboygram.exe was not produced.
