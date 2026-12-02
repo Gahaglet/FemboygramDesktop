@@ -1,0 +1,76 @@
+name: Disk probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Memory and pagefile.
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_ComputerSystem |
+            Select-Object @{n='RAMGB';e={[math]::Round($_.TotalPhysicalMemory/1GB,2)}}
+          Get-CimInstance Win32_OperatingSystem |
+            Select-Object @{n='VisibleGB';e={[math]::Round($_.TotalVisibleMemorySize/1MB,2)}},
+                          @{n='VirtualGB';e={[math]::Round($_.TotalVirtualMemorySize/1MB,2)}},
+                          @{n='FreeVirtualGB';e={[math]::Round($_.FreeVirtualMemory/1MB,2)}}
+          "--- pagefile usage"
+          Get-CimInstance Win32_PageFileUsage |
+            Select-Object Name, AllocatedBaseSize, CurrentUsage, PeakUsage
+          "--- pagefile setting"
+          Get-CimInstance Win32_PageFileSetting |
+            Select-Object Name, InitialSize, MaximumSize
+          "--- drive"
+          Get-PSDrive C |
+            Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}},
+                          @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
+
+      - name: Directory sizes.
+        shell: pwsh
+        run: |
+          $paths = @(
+            'C:\hostedtoolcache',
+            'C:\Program Files\Microsoft SQL Server',
+            'C:\Program Files (x86)\Microsoft SQL Server',
+            'C:\Program Files\MongoDB',
+            'C:\ProgramData\Package Cache',
+            'C:\Program Files (x86)\Microsoft\EdgeWebView',
+            'C:\Program Files\Microsoft\Edge',
+            'C:\Windows\SoftwareDistribution',
+            'C:\Windows\Temp',
+            'C:\Users\runneradmin\AppData\Local\Temp',
+            'C:\ProgramData\Microsoft\VisualStudio\Packages',
+            'C:\Program Files\Microsoft Visual Studio\18\Enterprise',
+            'C:\Program Files\Git',
+            'C:\ProgramData\chocolatey',
+            'C:\Users\runneradmin\.nuget',
+            'C:\Users\runneradmin\.cache',
+            'C:\Program Files\Android',
+            'C:\Program Files\Google',
+            'C:\Program Files (x86)\Google',
+            'C:\Program Files\Java',
+            'C:\Program Files\dotnet',
+            'C:\Program Files\nodejs',
+            'C:\Program Files\Microsoft SDKs',
+            'C:\Program Files (x86)\Microsoft SDKs'
+          )
+          foreach ($path in $paths) {
+            if (Test-Path $path) {
+              $sum = (Get-ChildItem -LiteralPath $path -Recurse -Force -File -ErrorAction SilentlyContinue |
+                Measure-Object Length -Sum).Sum
+              "{0,9:N0} MB  {1}" -f ($sum / 1MB), $path
+            }
+          }
+
+      - name: Top level sizes.
+        shell: pwsh
+        run: |
+          $dirs = Get-ChildItem C:\ -Directory -Force -ErrorAction SilentlyContinue
+          foreach ($dir in $dirs) {
+            $sum = (Get-ChildItem -LiteralPath $dir.FullName -Recurse -Force -File -ErrorAction SilentlyContinue |
+              Measure-Object Length -Sum).Sum
+            "{0,9:N0} MB  {1}" -f ($sum / 1MB), $dir.FullName
+          }
