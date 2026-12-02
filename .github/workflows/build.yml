@@ -263,7 +263,8 @@ jobs:
           }
           Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue |
             Format-List Name, AllocatedBaseSize, CurrentUsage, PeakUsage
-          Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
+          Get-PSDrive -PSProvider FileSystem |
+            Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
 
       - name: Create DesktopPrivate stubs.
         shell: cmd
@@ -317,9 +318,13 @@ jobs:
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
           if errorlevel 1 exit /b 1
-          findstr /C:"CMAKE_MSVC_DEBUG_INFORMATION_FORMAT" out\CMakeCache.txt || echo CMAKE_MSVC_DEBUG_INFORMATION_FORMAT is not in the cache.
-          findstr /C:"DebugInformationFormat" out\Telegram\Telegram.vcxproj || echo DebugInformationFormat is not set.
-          findstr /C:"MultiProcessorCompilation" out\Telegram\Telegram.vcxproj || echo MultiProcessorCompilation is not set.
+          findstr /C:"CMAKE_MSVC_DEBUG_INFORMATION_FORMAT" ..\out\CMakeCache.txt
+          if errorlevel 1 echo CMAKE_MSVC_DEBUG_INFORMATION_FORMAT is not in the cache.
+          findstr /C:"DebugInformationFormat" ..\out\Telegram\Telegram.vcxproj
+          if errorlevel 1 echo DebugInformationFormat is not set.
+          findstr /C:"MultiProcessorCompilation" ..\out\Telegram\Telegram.vcxproj
+          if errorlevel 1 echo MultiProcessorCompilation is not set.
+          exit /b 0
 
       - name: Build.
         shell: cmd
@@ -393,7 +398,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
+          Get-PSDrive -PSProvider FileSystem |
+            Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
           $out = Join-Path $env:TBUILD "FemboygramDesktop\out"
           if (Test-Path $out) {
             foreach ($name in @("", "Telegram\Telegram.dir", "Release")) {
