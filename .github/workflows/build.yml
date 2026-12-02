@@ -202,7 +202,20 @@ jobs:
             "$env:ProgramFiles\Microsoft SDKs\Azure",
             "$env:ProgramFiles\Microsoft\jdk-11",
             "$env:ProgramFiles\Microsoft\jdk-17",
-            "$env:ProgramFiles\Microsoft\jdk-21"
+            "$env:ProgramFiles\Microsoft\jdk-21",
+            "$env:ProgramFiles\MongoDB",
+            "$env:ProgramData\Package Cache",
+            "$env:ProgramData\chocolatey",
+            "$env:ProgramFiles\Android",
+            "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView",
+            "$env:ProgramFiles\Microsoft\Edge",
+            "C:\ghcup",
+            "C:\rtools45",
+            "C:\Miniconda",
+            "C:\Julia",
+            "C:\mingw32",
+            "C:\mingw64",
+            "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows Phone Kits"
           )
           foreach ($path in $paths) {
             if (Test-Path $path) {
@@ -219,6 +232,17 @@ jobs:
                 Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
               }
           }
+          # The hosted tool cache carries several language runtimes that this
+          # build does not use. Keep Python, which configure.bat needs.
+          $toolCache = "C:\hostedtoolcache\windows"
+          if (Test-Path $toolCache) {
+            Get-ChildItem -LiteralPath $toolCache -Directory -Force |
+              Where-Object { $_.Name -ne 'Python' } |
+              ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+              }
+          }
+          Remove-Item -Path "$env:WINDIR\Temp\*" -Recurse -Force -ErrorAction SilentlyContinue
           $qtBuild = Join-Path $env:TBUILD "Libraries\win64\qt_5.15.19"
           if (Test-Path $qtBuild) {
             Remove-Item -LiteralPath $qtBuild -Recurse -Force -ErrorAction SilentlyContinue
@@ -231,6 +255,14 @@ jobs:
           "Visual Studio: $vsPath"
           Get-Service -Name 'MongoDB','MySQL*','MSSQL*','SQLAgent*','SQLBrowser','SQLTELEMETRY*' -ErrorAction SilentlyContinue |
             Stop-Service -Force -ErrorAction SilentlyContinue
+          $pagefile = Get-Item -LiteralPath "C:\pagefile.sys" -Force -ErrorAction SilentlyContinue
+          if ($pagefile) {
+            "pagefile.sys: {0:N0} MB" -f ($pagefile.Length / 1MB)
+          } else {
+            "pagefile.sys: absent"
+          }
+          Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue |
+            Format-List Name, AllocatedBaseSize, CurrentUsage, PeakUsage
           Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
 
       - name: Create DesktopPrivate stubs.
@@ -259,6 +291,19 @@ jobs:
           Set-Content -LiteralPath $options -Value $text -NoNewline
           Select-String -LiteralPath $options -Pattern 'multi process|/MP disabled' | ForEach-Object { $_.Line.Trim() }
 
+          # Guarantee that Release objects carry no embedded debug information:
+          # /Z7 alone can add tens of gigabytes of .obj files.
+          $variables = Join-Path $env:TBUILD "FemboygramDesktop\cmake\variables.cmake"
+          $text = Get-Content -LiteralPath $variables -Raw
+          $pattern = '(?s)(set\(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT\s*)".*?"(\s*CACHE STRING "")'
+          if ($text -notmatch $pattern) {
+            throw "variables.cmake does not contain the expected debug information line."
+          }
+          $text = $text -replace $pattern, '$1""$2'
+          Set-Content -LiteralPath $variables -Value $text -NoNewline
+          $i = $text.IndexOf('set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT')
+          $text.Substring($i, [Math]::Min(120, $text.Length - $i))
+
       - name: Configure.
         shell: cmd
         run: |
@@ -272,6 +317,9 @@ jobs:
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
           if errorlevel 1 exit /b 1
+          findstr /C:"CMAKE_MSVC_DEBUG_INFORMATION_FORMAT" out\CMakeCache.txt || echo CMAKE_MSVC_DEBUG_INFORMATION_FORMAT is not in the cache.
+          findstr /C:"DebugInformationFormat" out\Telegram\Telegram.vcxproj || echo DebugInformationFormat is not set.
+          findstr /C:"MultiProcessorCompilation" out\Telegram\Telegram.vcxproj || echo MultiProcessorCompilation is not set.
 
       - name: Build.
         shell: cmd
@@ -340,6 +388,21 @@ jobs:
           name: femboygram-desktop-${{ env.APP_VERSION }}
           path: ${{ github.workspace }}\dist\*
           if-no-files-found: error
+
+      - name: Disk usage.
+        if: always()
+        shell: pwsh
+        run: |
+          Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
+          $out = Join-Path $env:TBUILD "FemboygramDesktop\out"
+          if (Test-Path $out) {
+            foreach ($name in @("", "Telegram\Telegram.dir", "Release")) {
+              $path = if ($name) { Join-Path $out $name } else { $out }
+              $sum = (Get-ChildItem -LiteralPath $path -Recurse -Force -File -ErrorAction SilentlyContinue |
+                Measure-Object Length -Sum).Sum
+              "{0}: {1:N0} MB" -f ($(if ($name) { $name } else { "out" })), ($sum / 1MB)
+            }
+          }
 
   release:
     name: Publish GitHub Release
