@@ -192,7 +192,6 @@ jobs:
         shell: pwsh
         run: |
           $paths = @(
-            "$env:ProgramData\Microsoft\VisualStudio\Packages",
             "$env:ProgramFiles\Google\Chrome",
             "$env:ProgramFiles\Mozilla Firefox",
             "$env:ProgramFiles\dotnet",
@@ -210,10 +209,26 @@ jobs:
               Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
+          # The VS installer cache is large, but _Instances tells vswhere where
+          # Visual Studio lives, so keep every underscore-prefixed entry.
+          $vsPackages = "$env:ProgramData\Microsoft\VisualStudio\Packages"
+          if (Test-Path $vsPackages) {
+            Get-ChildItem -LiteralPath $vsPackages -Force |
+              Where-Object { $_.Name -notlike '_*' } |
+              ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+              }
+          }
           $qtBuild = Join-Path $env:TBUILD "Libraries\win64\qt_5.15.19"
           if (Test-Path $qtBuild) {
             Remove-Item -LiteralPath $qtBuild -Recurse -Force -ErrorAction SilentlyContinue
           }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) {
+            throw "vswhere could not find Visual Studio after disk cleanup."
+          }
+          "Visual Studio: $vsPath"
           Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
 
       - name: Create DesktopPrivate stubs.
