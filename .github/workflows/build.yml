@@ -252,9 +252,12 @@ jobs:
           if (-not $text.Contains($expected)) {
             throw "options_win.cmake does not contain the expected /MP line."
           }
-          $text = $text -replace '([ \t]*)/MP([ \t]*)# Enable multi process build\.', '$1/MP2$2# Femboygram: two compilers, 16 GB runner.'
+          $text = $text -replace '([ \t]*)/MP([ \t]*)# Enable multi process build\.', '$1# /MP disabled: one cl.exe at a time on the 16 GB runner.'
+          if ($text -match '(?m)^\s*/MP') {
+            throw "Failed to disable /MP in options_win.cmake."
+          }
           Set-Content -LiteralPath $options -Value $text -NoNewline
-          Select-String -LiteralPath $options -Pattern '/MP' | ForEach-Object { $_.Line.Trim() }
+          Select-String -LiteralPath $options -Pattern 'multi process|/MP disabled' | ForEach-Object { $_.Line.Trim() }
 
       - name: Configure.
         shell: cmd
