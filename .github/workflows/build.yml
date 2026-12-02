@@ -342,14 +342,18 @@ jobs:
             throw "No generated qrc sources found in Telegram.vcxproj."
           }
           foreach ($node in $nodes) {
-            $existing = $node.SelectSingleNode("*[local-name()='Optimization']")
-            if ($existing) {
-              $existing.InnerText = 'Disabled'
-            } else {
-              $uri = $node.NamespaceURI
-              $option = if ($uri) { $doc.CreateElement('Optimization', $uri) } else { $doc.CreateElement('Optimization') }
-              $option.InnerText = 'Disabled'
-              [void]$node.AppendChild($option)
+            foreach ($setting in @(@('Optimization', 'Disabled'), @('PrecompiledHeader', 'NotUsing'))) {
+              $name = $setting[0]
+              $value = $setting[1]
+              $existing = $node.SelectSingleNode("*[local-name()='$name']")
+              if ($existing) {
+                $existing.InnerText = $value
+              } else {
+                $uri = $node.NamespaceURI
+                $element = if ($uri) { $doc.CreateElement($name, $uri) } else { $doc.CreateElement($name) }
+                $element.InnerText = $value
+                [void]$node.AppendChild($element)
+              }
             }
           }
           Set-Content -LiteralPath $project -Value $doc.OuterXml -Encoding utf8 -NoNewline
