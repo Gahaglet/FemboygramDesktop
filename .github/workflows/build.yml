@@ -229,6 +229,8 @@ jobs:
             throw "vswhere could not find Visual Studio after disk cleanup."
           }
           "Visual Studio: $vsPath"
+          Get-Service -Name 'MongoDB','MySQL*','MSSQL*','SQLAgent*','SQLBrowser','SQLTELEMETRY*' -ErrorAction SilentlyContinue |
+            Stop-Service -Force -ErrorAction SilentlyContinue
           Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}
 
       - name: Create DesktopPrivate stubs.
@@ -240,6 +242,19 @@ jobs:
             echo const char *PrivateKey = "stub";
             echo const char *PrivateBetaKey = "stub";
           ) > "%TBUILD%\DesktopPrivate\packer_private.h"
+
+      - name: Bound compiler parallelism.
+        shell: pwsh
+        run: |
+          $options = Join-Path $env:TBUILD "FemboygramDesktop\cmake\options_win.cmake"
+          $text = Get-Content -LiteralPath $options -Raw
+          $expected = '# Enable multi process build.'
+          if (-not $text.Contains($expected)) {
+            throw "options_win.cmake does not contain the expected /MP line."
+          }
+          $text = $text -replace '([ \t]*)/MP([ \t]*)# Enable multi process build\.', '$1/MP2$2# Femboygram: two compilers, 16 GB runner.'
+          Set-Content -LiteralPath $options -Value $text -NoNewline
+          Select-String -LiteralPath $options -Pattern '/MP' | ForEach-Object { $_.Line.Trim() }
 
       - name: Configure.
         shell: cmd
@@ -259,7 +274,7 @@ jobs:
         shell: cmd
         run: |
           cd /d "%TBUILD%\FemboygramDesktop"
-          cmake --build out --config Release --target Telegram --parallel 4
+          cmake --build out --config Release --target Telegram --parallel 2
           if errorlevel 1 exit /b 1
           if not exist "out\Release\Femboygram.exe" (
             echo Femboygram.exe was not produced.
